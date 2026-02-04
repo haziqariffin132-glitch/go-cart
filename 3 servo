@@ -1,0 +1,74 @@
+#include <sbus.h>
+#include <ESP32Servo.h>
+
+// ===== PINS =====
+#define SBUS_RX_PIN 16
+#define SBUS_TX_PIN 17
+#define SERVO_CH1_PIN 18   // Servo A
+#define SERVO_LOW_PIN 19   // Servo B (left motion)
+#define SERVO_HIGH_PIN 5   // Servo C (right motion)
+
+// ===== SBUS =====
+bfs::SbusRx sbus_rx(&Serial2, SBUS_RX_PIN, SBUS_TX_PIN, true);
+
+// ===== SERVOS =====
+Servo servoCH1;  
+Servo servoLow;
+Servo servoHigh;
+
+void setup() {
+  Serial.begin(115200);
+  sbus_rx.Begin();
+
+  servoCH1.attach(SERVO_CH1_PIN, 500, 2500);  // Specify min/max pulse width
+  servoLow.attach(SERVO_LOW_PIN, 500, 2500);
+  servoHigh.attach(SERVO_HIGH_PIN, 500, 2500);
+
+  // Center servos
+  servoCH1.write(90);
+  servoLow.write(90);
+  servoHigh.write(90);
+
+  delay(1000);
+  Serial.println("2-channel split-servo control READY");
+}
+
+void loop() {
+  if (sbus_rx.Read()) {
+    auto data = sbus_rx.data();
+    int ch1 = data.ch[0];  // CH1
+    int ch3 = data.ch[2];  // CH4
+
+    // ===== CHANNEL 1: Normal servo =====
+    int angleCH1 = map(ch1, 282, 1722, 0, 180);
+    angleCH1 = constrain(angleCH1, 0, 180);
+    servoCH1.write(angleCH1);
+
+    // ===== CHANNEL 4: Split servo control =====
+    int angleLow = 90;
+    int angleHigh = 90;
+    const int CENTER_POINT = 1002;
+
+    if (ch3 < CENTER_POINT) {
+      // LEFT of center: Control servoLow (0° to 90°)
+      angleLow = map(ch3, 282, CENTER_POINT, 0, 90);
+      angleLow = constrain(angleLow, 0, 90);
+      servoLow.write(angleLow);
+      servoHigh.write(90);  // Neutral position for inactive servo
+    } 
+    else {
+      // CENTER or RIGHT: Control servoHigh (90° to 180°)
+      angleHigh = map(ch3, CENTER_POINT, 1722, 90, 180);
+      angleHigh = constrain(angleHigh, 90, 180);
+      servoHigh.write(angleHigh);
+      servoLow.write(90);  // Neutral position for inactive servo
+    }
+
+    // ===== DEBUG =====
+    Serial.print("CH1: "); Serial.print(ch1);
+    Serial.print(" | Angle steering: "); Serial.print(angleCH1);
+    Serial.print(" | CH4: "); Serial.print(ch3);
+    Serial.print(" | Angle brake: "); Serial.print(angleLow);
+    Serial.print(" | Angle gas: "); Serial.println(angleHigh);
+  }
+}
